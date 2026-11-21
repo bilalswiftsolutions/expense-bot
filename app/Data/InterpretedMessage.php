@@ -1,0 +1,27 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Data;
+
+use App\Enums\MessageIntent;
+use App\Enums\SummaryPeriod;
+
+/**
+ * The validated result of one AI call: what the user wants and the data
+ * needed to do it, plus how many tokens the call used.
+ */
+final readonly class InterpretedMessage
+{
+    /**
+     * @param  list<ParsedExpense>  $expenses
+     */
+    public function __construct(
+        public MessageIntent $intent,
+        public array $expenses = [],
+        public ?SummaryPeriod $period = null,
+        public ?string $clarification = null,
+        public int $inputTokens = 0,
+        public int $outputTokens = 0,
+    ) {}
+}

@@ -1,0 +1,60 @@
+name: expense-bot
+
+x-app: &app
+  build:
+    context: ./docker/app
+  image: expense-bot-app:dev
+  working_dir: /var/www/html
+  volumes:
+    - .:/var/www/html
+  depends_on:
+    pgsql:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  app:
+    <<: *app
+    ports:
+      - "${APP_PORT:-8000}:8000"
+
+  queue:
+    <<: *app
+    command: php artisan queue:work redis --tries=3 --backoff=10 --max-time=3600
+    restart: unless-stopped
+
+  pgsql:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: expense_bot
+      POSTGRES_USER: expense_bot
+      POSTGRES_PASSWORD: secret
+    ports:
+      - "${FORWARD_DB_PORT:-54329}:5432"
+    volumes:
+      - pgsql-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U expense_bot -d expense_bot"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  quickchart:
+    image: ianw/quickchart:latest
+    ports:
+      - "${FORWARD_QUICKCHART_PORT:-3400}:3400"
+
+volumes:
+  pgsql-data:
+  redis-data:
