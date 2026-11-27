@@ -19,3 +19,4 @@ bootstrap/cache/*.php
 compose*.yaml
 *.md
 !README.md
+database/*.sqlite

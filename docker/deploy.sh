@@ -18,6 +18,7 @@ scp compose.prod.yaml "$host:$dir/compose.yaml"
 docker save "$image" | gzip -1 | ssh "$host" "gunzip | docker load"
 
 ssh "$host" "cd $dir \
+  && chown 33:33 .env && chmod 600 .env \
   && docker compose pull --quiet pgsql redis quickchart waha \
   && docker compose up -d --wait pgsql redis quickchart waha \
   && docker compose run --rm --no-deps app php artisan migrate --force \

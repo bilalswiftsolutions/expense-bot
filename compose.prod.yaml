@@ -78,7 +78,7 @@ services:
     volumes:
       - waha-sessions:/app/.sessions
     restart: unless-stopped
-    mem_limit: 384m
+    mem_limit: 512m
 
 volumes:
   pgsql-data:
