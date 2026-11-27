@@ -140,9 +140,12 @@ class ExpenseMessageInterpreter implements Agent, HasProviderOptions, HasStructu
      * the first call pays the loading time.
      *
      * OpenRouter (one API in front of many hosted models): temperature 0 for
-     * the same reason, reasoning switched off because classifying a short
-     * message does not need a hidden "thinking" step, and require_parameters
-     * so OpenRouter only routes to hosts that honour the JSON schema.
+     * the same reason, and reasoning switched off because classifying a short
+     * message does not need a hidden "thinking" step. require_parameters is
+     * deliberately not set: qwen3.7-flash has one host, which supports
+     * response_format but not strict structured outputs, so requiring every
+     * parameter leaves no host at all. MessageInterpreter validates the
+     * answer either way.
      *
      * @return array<string, mixed>
      */
@@ -156,7 +159,6 @@ class ExpenseMessageInterpreter implements Agent, HasProviderOptions, HasStructu
             Lab::OpenRouter => [
                 'temperature' => 0,
                 'reasoning' => ['enabled' => false],
-                'provider' => ['require_parameters' => true],
             ],
             default => [],
         };
