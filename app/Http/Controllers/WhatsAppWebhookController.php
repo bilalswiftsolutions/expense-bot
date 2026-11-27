@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
-use App\Actions\RegisterIncomingMessage;
-use App\Jobs\ProcessIncomingMessage;
+use App\Actions\ReceiveInboundMessage;
+use App\Services\WhatsApp\WahaPayloadParser;
 use App\Services\WhatsApp\WebhookPayloadParser;
 use Illuminate\Container\Attributes\Config;
 use Illuminate\Http\JsonResponse;
@@ -33,20 +33,33 @@ class WhatsAppWebhookController extends Controller
     }
 
     /**
-     * Meta calls this for every message a user sends. The message is stored
-     * and queued, and Meta gets its answer straight away.
+     * Meta's Cloud API calls this for every message a user sends.
      */
     public function receive(
         Request $request,
         WebhookPayloadParser $parser,
-        RegisterIncomingMessage $register,
+        ReceiveInboundMessage $receive,
     ): JsonResponse {
         foreach ($parser->messages($request->json()->all()) as $inbound) {
-            $message = $register->handle($inbound);
+            $receive->handle($inbound);
+        }
 
-            if ($message->wasRecentlyCreated) {
-                ProcessIncomingMessage::dispatch($message->id);
-            }
+        return response()->json(['status' => 'ok']);
+    }
+
+    /**
+     * Our WAHA container calls this for every message the linked number
+     * receives.
+     */
+    public function receiveWaha(
+        Request $request,
+        WahaPayloadParser $parser,
+        ReceiveInboundMessage $receive,
+    ): JsonResponse {
+        $inbound = $parser->message($request->json()->all());
+
+        if ($inbound !== null) {
+            $receive->handle($inbound);
         }
 
         return response()->json(['status' => 'ok']);

@@ -3,6 +3,7 @@ name: expense-bot
 x-app: &app
   build:
     context: ./docker/app
+    target: base
   image: expense-bot-app:dev
   working_dir: /var/www/html
   volumes:
@@ -55,6 +56,29 @@ services:
     ports:
       - "${FORWARD_QUICKCHART_PORT:-3400}:3400"
 
+  # WhatsApp gateway. Logged in to the bot's number like WhatsApp Web.
+  # GOWS is WAHA's engine that needs no browser, so it uses little memory.
+  # Port 3000 is published on this computer only, never on the network.
+  waha:
+    image: devlikeapro/waha:gows
+    environment:
+      WHATSAPP_DEFAULT_ENGINE: GOWS
+      WAHA_API_KEY: ${WAHA_API_KEY:-}
+      WAHA_DASHBOARD_ENABLED: "true"
+      WAHA_DASHBOARD_USERNAME: admin
+      WAHA_DASHBOARD_PASSWORD: ${WAHA_DASHBOARD_PASSWORD:-}
+      WHATSAPP_SWAGGER_ENABLED: "true"
+      WHATSAPP_SWAGGER_USERNAME: admin
+      WHATSAPP_SWAGGER_PASSWORD: ${WAHA_DASHBOARD_PASSWORD:-}
+      WAHA_CLIENT_DEVICE_NAME: Expense Bot
+      WAHA_CLIENT_BROWSER_NAME: Chrome
+    ports:
+      - "127.0.0.1:${FORWARD_WAHA_PORT:-3000}:3000"
+    volumes:
+      - waha-sessions:/app/.sessions
+    restart: unless-stopped
+
 volumes:
   pgsql-data:
   redis-data:
+  waha-sessions:

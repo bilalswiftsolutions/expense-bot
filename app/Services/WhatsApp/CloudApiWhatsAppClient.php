@@ -53,13 +53,22 @@ final readonly class CloudApiWhatsAppClient implements WhatsAppClient
         ])->throw();
     }
 
-    public function markAsRead(string $messageId): void
+    public function markAsRead(string $from, string $messageId): void
     {
         $this->request()->post('messages', [
             'messaging_product' => 'whatsapp',
             'status' => 'read',
             'message_id' => $messageId,
         ])->throw();
+    }
+
+    /**
+     * The Cloud API has no separate typing switch, so this does nothing.
+     * The official API is not at risk of being blocked for automation.
+     */
+    public function setTyping(string $to, bool $typing): void
+    {
+        //
     }
 
     private function request(): PendingRequest

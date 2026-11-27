@@ -7,8 +7,8 @@ namespace App\Services\WhatsApp;
 use App\Data\InboundMessage;
 
 /**
- * Reads the nested payload Meta posts to the webhook and returns only the
- * messages users sent. Delivery and read receipts ("statuses") are skipped.
+ * Reads the nested payload Meta's Cloud API posts to the webhook and returns
+ * only the messages users sent. Delivery and read receipts are skipped.
  */
 final readonly class WebhookPayloadParser
 {
@@ -44,6 +44,7 @@ final readonly class WebhookPayloadParser
                     }
 
                     $text = $message['text']['body'] ?? null;
+                    $timestamp = $message['timestamp'] ?? null;
 
                     $messages[] = new InboundMessage(
                         id: $id,
@@ -51,6 +52,7 @@ final readonly class WebhookPayloadParser
                         type: $type,
                         text: $type === 'text' && is_string($text) ? $text : null,
                         profileName: $names[$from] ?? null,
+                        sentAt: is_numeric($timestamp) ? (int) $timestamp : null,
                     );
                 }
             }

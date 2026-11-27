@@ -9,18 +9,33 @@ use App\Data\BotReply;
 
 final readonly class ReplySender
 {
+    /**
+     * WhatsApp's limit for an image caption.
+     */
+    private const int CAPTION_LIMIT = 1024;
+
     public function __construct(private WhatsAppClient $whatsApp) {}
 
     /**
-     * The text always goes first. If the chart then fails to send, the user
-     * still has their numbers.
+     * Send as few messages as possible: a reply with a chart goes out as one
+     * image with the text as its caption. Only when the text is too long for
+     * a caption does it go first, followed by the chart.
      */
     public function send(string $to, BotReply $reply): void
     {
-        $this->whatsApp->sendText($to, $reply->text);
+        if ($reply->imagePng === null) {
+            $this->whatsApp->sendText($to, $reply->text);
 
-        if ($reply->imagePng !== null) {
-            $this->whatsApp->sendImage($to, $reply->imagePng, $reply->imageCaption);
+            return;
         }
+
+        if (mb_strlen($reply->text) <= self::CAPTION_LIMIT) {
+            $this->whatsApp->sendImage($to, $reply->imagePng, $reply->text);
+
+            return;
+        }
+
+        $this->whatsApp->sendText($to, $reply->text);
+        $this->whatsApp->sendImage($to, $reply->imagePng, $reply->imageCaption);
     }
 }

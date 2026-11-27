@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
- * Stand-in used while developing without a WhatsApp Business account.
+ * Stand-in used while developing without a WhatsApp connection.
  * Nothing is sent: messages go to the log and charts are saved to disk.
  */
 final readonly class LogWhatsAppClient implements WhatsAppClient
@@ -29,8 +29,13 @@ final readonly class LogWhatsAppClient implements WhatsAppClient
         Log::info('WhatsApp image (not sent, log driver)', ['to' => $to, 'caption' => $caption, 'saved_to' => $path]);
     }
 
-    public function markAsRead(string $messageId): void
+    public function markAsRead(string $from, string $messageId): void
     {
-        Log::debug('WhatsApp read receipt (not sent, log driver)', ['message_id' => $messageId]);
+        Log::debug('WhatsApp read receipt (not sent, log driver)', ['from' => $from, 'message_id' => $messageId]);
+    }
+
+    public function setTyping(string $to, bool $typing): void
+    {
+        //
     }
 }

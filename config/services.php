@@ -46,6 +46,14 @@ return [
         'graph_version' => env('WHATSAPP_GRAPH_VERSION', 'v24.0'),
     ],
 
+    'waha' => [
+        'url' => env('WAHA_URL', 'http://waha:3000'),
+        'api_key' => env('WAHA_API_KEY'),
+        'session' => env('WAHA_SESSION', 'default'),
+        'webhook_url' => env('WAHA_WEBHOOK_URL', 'http://app:8000/api/webhooks/waha'),
+        'webhook_secret' => env('WAHA_WEBHOOK_SECRET'),
+    ],
+
     'quickchart' => [
         'url' => env('QUICKCHART_URL', 'http://localhost:3400'),
     ],

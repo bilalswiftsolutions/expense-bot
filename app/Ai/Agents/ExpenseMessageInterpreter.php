@@ -139,6 +139,11 @@ class ExpenseMessageInterpreter implements Agent, HasProviderOptions, HasStructu
      * keep_alive keeps the model loaded in memory between messages so only
      * the first call pays the loading time.
      *
+     * OpenRouter (one API in front of many hosted models): temperature 0 for
+     * the same reason, reasoning switched off because classifying a short
+     * message does not need a hidden "thinking" step, and require_parameters
+     * so OpenRouter only routes to hosts that honour the JSON schema.
+     *
      * @return array<string, mixed>
      */
     public function providerOptions(Lab|string $provider): array
@@ -148,6 +153,11 @@ class ExpenseMessageInterpreter implements Agent, HasProviderOptions, HasStructu
         return match ($provider) {
             Lab::Anthropic => ['output_config' => ['effort' => 'low']],
             Lab::Ollama => ['temperature' => 0, 'keep_alive' => '30m'],
+            Lab::OpenRouter => [
+                'temperature' => 0,
+                'reasoning' => ['enabled' => false],
+                'provider' => ['require_parameters' => true],
+            ],
             default => [],
         };
     }

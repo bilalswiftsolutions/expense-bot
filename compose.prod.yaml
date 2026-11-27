@@ -1,0 +1,86 @@
+name: expense-bot
+
+# Production stack. The image is built on the developer's machine and loaded
+# on the server (see docs/DEPLOY.md), so the server never builds anything.
+# Nothing is published to the internet: WAHA reaches the app over the private
+# Docker network, and the WAHA dashboard is bound to the server's loopback
+# address, reachable only through an SSH tunnel.
+# Every container has a memory cap because the server is shared with other apps.
+
+x-app: &app
+  image: expense-bot-app:prod
+  volumes:
+    - ./.env:/var/www/html/.env:ro
+  depends_on:
+    pgsql:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  restart: unless-stopped
+  mem_limit: 192m
+
+services:
+  app:
+    <<: *app
+    command: sh -c "php artisan config:cache && php artisan route:cache && php artisan serve --host=0.0.0.0 --port=8000"
+
+  queue:
+    <<: *app
+    command: sh -c "php artisan config:cache && php artisan queue:work redis --tries=3 --backoff=10 --max-time=3600"
+
+  pgsql:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${DB_DATABASE}
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - pgsql-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME} -d ${DB_DATABASE}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    mem_limit: 192m
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --maxmemory 32mb --maxmemory-policy noeviction --appendonly yes
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    mem_limit: 64m
+
+  quickchart:
+    image: ianw/quickchart:latest
+    restart: unless-stopped
+    mem_limit: 256m
+
+  waha:
+    image: devlikeapro/waha:gows
+    environment:
+      WHATSAPP_DEFAULT_ENGINE: GOWS
+      WAHA_API_KEY: ${WAHA_API_KEY}
+      WAHA_DASHBOARD_ENABLED: "true"
+      WAHA_DASHBOARD_USERNAME: admin
+      WAHA_DASHBOARD_PASSWORD: ${WAHA_DASHBOARD_PASSWORD}
+      WHATSAPP_SWAGGER_ENABLED: "false"
+      WAHA_CLIENT_DEVICE_NAME: Expense Bot
+      WAHA_CLIENT_BROWSER_NAME: Chrome
+    ports:
+      - "127.0.0.1:${FORWARD_WAHA_PORT:-3010}:3000"
+    volumes:
+      - waha-sessions:/app/.sessions
+    restart: unless-stopped
+    mem_limit: 384m
+
+volumes:
+  pgsql-data:
+  redis-data:
+  waha-sessions:

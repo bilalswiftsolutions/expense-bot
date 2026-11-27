@@ -23,7 +23,7 @@ beforeEach(function (): void {
  */
 function webhookPayload(string $messageId = 'wamid.ABC', string $type = 'text', ?string $body = 'coffee 15'): array
 {
-    $message = ['from' => '966500000001', 'id' => $messageId, 'timestamp' => '1795000000', 'type' => $type];
+    $message = ['from' => '966500000001', 'id' => $messageId, 'timestamp' => (string) now()->getTimestamp(), 'type' => $type];
 
     if ($body !== null) {
         $message['text'] = ['body' => $body];

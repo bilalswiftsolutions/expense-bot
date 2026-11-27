@@ -8,22 +8,29 @@ use App\Actions\HandleIncomingMessage;
 use App\Contracts\WhatsAppClient;
 use App\Enums\IncomingMessageStatus;
 use App\Models\IncomingMessage;
+use App\Services\WhatsApp\HumanPacer;
 use App\Services\WhatsApp\ReplySender;
 use App\Support\ReplyFormatter;
+use DateTimeInterface;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Queue\Middleware\RateLimited;
 use Illuminate\Support\Str;
 use Throwable;
 
 /**
- * Runs in the background so the webhook can answer Meta immediately.
+ * Runs in the background so the webhook can answer immediately.
  * Calling an AI model takes seconds; a webhook has to reply in well under one.
  */
 class ProcessIncomingMessage implements ShouldQueue
 {
     use Queueable;
 
-    public int $tries = 3;
+    /**
+     * Real errors (for example the AI provider being down) are retried this
+     * many times. Waiting for the reply rate limit does not count.
+     */
+    public int $maxExceptions = 3;
 
     /**
      * Must stay below the queue connection's retry_after (90 seconds), or a
@@ -41,20 +48,51 @@ class ProcessIncomingMessage implements ShouldQueue
         return [5, 30];
     }
 
-    public function handle(HandleIncomingMessage $handler, ReplySender $replies, WhatsAppClient $whatsApp): void
+    /**
+     * A cap on replies per minute across all users, so a sudden rush of
+     * messages never turns into a burst of sends from one number.
+     *
+     * @return list<object>
+     */
+    public function middleware(): array
     {
+        return [new RateLimited('whatsapp-replies')];
+    }
+
+    public function retryUntil(): DateTimeInterface
+    {
+        return now()->addMinutes(30);
+    }
+
+    public function handle(
+        HandleIncomingMessage $handler,
+        ReplySender $replies,
+        WhatsAppClient $whatsApp,
+        HumanPacer $pacer,
+    ): void {
         $message = IncomingMessage::query()->with('user')->find($this->incomingMessageId);
 
         if (! $message instanceof IncomingMessage || $message->isFinished()) {
             return;
         }
 
-        rescue(fn () => $whatsApp->markAsRead($message->whatsapp_message_id));
+        $phone = $message->user->phone;
 
-        $reply = $handler->handle($message);
+        rescue(fn () => $whatsApp->markAsRead($phone, $message->whatsapp_message_id), report: false);
+
+        $typingSince = $pacer->startTyping($phone);
 
         try {
-            $replies->send($message->user->phone, $reply);
+            $reply = $handler->handle($message);
+        } catch (Throwable $exception) {
+            $pacer->stopTyping($phone);
+
+            throw $exception;
+        }
+
+        try {
+            $pacer->finishTyping($phone, $reply->text, $typingSince);
+            $replies->send($phone, $reply);
         } catch (Throwable $exception) {
             report($exception);
         }

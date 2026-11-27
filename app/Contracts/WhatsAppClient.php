@@ -10,5 +10,13 @@ interface WhatsAppClient
 
     public function sendImage(string $to, string $png, ?string $caption = null): void;
 
-    public function markAsRead(string $messageId): void;
+    /**
+     * Show the user's message as read (blue ticks).
+     */
+    public function markAsRead(string $from, string $messageId): void;
+
+    /**
+     * Show or hide "typing…" in the user's chat.
+     */
+    public function setTyping(string $to, bool $typing): void;
 }

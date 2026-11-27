@@ -32,5 +32,17 @@
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
+        <env name="WHATSAPP_DRIVER" value="log"/>
+        <env name="EXPENSES_BOT_PHONE" value=""/>
+        <env name="EXPENSES_ALLOWED_PHONES" value=""/>
+        <env name="EXPENSES_MESSAGES_PER_MINUTE" value="6"/>
+        <env name="EXPENSES_MESSAGES_PER_HOUR" value="40"/>
+        <env name="EXPENSES_MAX_MESSAGE_AGE_SECONDS" value="300"/>
+        <env name="EXPENSES_REPLIES_PER_MINUTE" value="15"/>
+        <env name="WAHA_URL" value="http://waha.test"/>
+        <env name="WAHA_API_KEY" value="test-waha-key"/>
+        <env name="WAHA_SESSION" value="default"/>
+        <env name="WAHA_WEBHOOK_URL" value="http://app.test/api/webhooks/waha"/>
+        <env name="WAHA_WEBHOOK_SECRET" value="test-waha-secret"/>
     </php>
 </phpunit>
