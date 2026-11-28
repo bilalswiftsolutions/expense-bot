@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace App\Support;
 
 use App\Data\CategoryTotal;
+use App\Data\DeleteRequest;
+use App\Data\DeletionResult;
 use App\Data\ExpenseSummary;
+use App\Enums\DeleteScope;
 use App\Enums\SummaryPeriod;
 use App\Models\Expense;
 use Illuminate\Support\Collection;
@@ -18,22 +21,27 @@ use Illuminate\Support\Collection;
 final readonly class ReplyFormatter
 {
     /**
-     * The newest expenses listed in a confirmation. A WhatsApp text holds
-     * 4,096 characters; 30 lines with day headings stay well below that.
+     * How many lines a confirmation lists in total: the items just saved come
+     * first, and earlier items of the month fill what is left. This keeps an
+     * everyday reply short; a long list the user sent is still shown in full.
      */
     public const int MONTH_LIST_LIMIT = 30;
 
     /**
      * @param  Collection<int, Expense>  $expenses  what this message saved
-     * @param  Collection<int, Expense>  $monthExpenses  everything this month, oldest first
+     * @param  Collection<int, Expense>  $earlierThisMonth  the rest of this month, oldest first
+     * @param  ?string  $statedTotal  the total the user wrote for the list
+     * @param  bool  $truncated  the message was longer than one message may be
      */
     public function expensesRecorded(
         Collection $expenses,
-        Collection $monthExpenses,
+        Collection $earlierThisMonth,
         float $todayTotal,
         float $monthTotal,
         string $currency,
         ?string $clarification = null,
+        ?string $statedTotal = null,
+        bool $truncated = false,
     ): string {
         $count = $expenses->count();
 
@@ -41,7 +49,24 @@ final readonly class ReplyFormatter
             $count === 1 ? '✅ *Saved 1 expense*' : "✅ *Saved {$count} expenses*",
             '',
             ...$expenses->map(fn (Expense $expense): string => $this->expenseLine($expense))->all(),
-            ...$this->monthList($monthExpenses),
+        ];
+
+        if ($count > 1) {
+            $lines[] = '*Saved now:* '.$this->money($this->sum($expenses), $currency);
+        }
+
+        if ($statedTotal !== null) {
+            $lines[] = $this->totalCheck($this->sum($expenses), (float) $statedTotal, $currency);
+        }
+
+        if ($truncated) {
+            $lines[] = '';
+            $lines[] = '⚠️ Your message was longer than I can read at once, so the last items were not saved. Please send them in a new message.';
+        }
+
+        $lines = [
+            ...$lines,
+            ...$this->earlierList($earlierThisMonth, max(0, self::MONTH_LIST_LIMIT - $count)),
             '',
             '*Today:* '.$this->money($todayTotal, $currency),
             '*This month:* '.$this->money($monthTotal, $currency),
@@ -136,6 +161,8 @@ final readonly class ReplyFormatter
             '• _how much did I spend this week?_',
             '• _today_',
             '• _undo_ — remove your last entry',
+            '• _delete petrol_ — remove one expense',
+            '• _delete November_ or _delete all_ — remove a month or everything',
         ]);
     }
 
@@ -168,14 +195,107 @@ final readonly class ReplyFormatter
         return number_format($amount, 2).' '.$currency;
     }
 
+    public function askWhatToDelete(): string
+    {
+        return implode("\n", [
+            '🗑️ What should I delete? For example:',
+            '• _delete petrol_ or _delete sabzi 500_ — one expense',
+            '• _delete November_ — a whole month',
+            '• _delete all_ — everything',
+            '• _undo_ — your last entry',
+        ]);
+    }
+
+    public function itemNotFound(string $words): string
+    {
+        return "🤔 I couldn't find an expense called \"{$words}\". Check the name as it appears in my replies and send it again.";
+    }
+
+    public function itemDeleted(Expense $expense, int $otherMatches): string
+    {
+        $lines = [
+            '🗑️ *Deleted 1 expense*',
+            '',
+            $this->expenseLine($expense).' · '.$expense->spent_on->format('j M'),
+        ];
+
+        if ($otherMatches > 0) {
+            $lines[] = '';
+            $lines[] = $otherMatches === 1
+                ? '_1 more expense has a similar name. Add its price to delete that one too, for example "delete '.$expense->description.' 500"._'
+                : "_{$otherMatches} more expenses have a similar name. Add the price to pick the right one._";
+        }
+
+        return implode("\n", $lines);
+    }
+
+    public function nothingToDelete(DeleteRequest $request): string
+    {
+        return "There are no expenses in {$this->deletionLabel($request)} to delete.";
+    }
+
+    public function confirmDeletion(DeleteRequest $request, DeletionResult $preview, string $currency): string
+    {
+        return implode("\n", [
+            "⚠️ This will delete *{$this->countLabel($preview->count)}* ({$this->money($preview->total, $currency)}) from {$this->deletionLabel($request)}.",
+            '',
+            'Reply *YES* within 10 minutes to delete them. Anything else cancels.',
+        ]);
+    }
+
+    public function deleted(DeleteRequest $request, DeletionResult $deleted, string $currency): string
+    {
+        return "🗑️ *Deleted {$this->countLabel($deleted->count)}* ({$this->money($deleted->total, $currency)}) from {$this->deletionLabel($request)}.";
+    }
+
     /**
-     * This month's expenses under a heading per day. When there are more than
-     * the limit, the oldest are left out and a line says how many.
+     * @param  Collection<int, Expense>  $expenses
+     */
+    private function sum(Collection $expenses): float
+    {
+        return round((float) $expenses->sum(fn (Expense $expense): float => (float) $expense->amount), 2);
+    }
+
+    /**
+     * Compares what was saved with the total the user wrote. A difference
+     * usually means a line without a price, or a price read wrongly.
+     */
+    private function totalCheck(float $saved, float $stated, string $currency): string
+    {
+        $difference = round($stated - $saved, 2);
+
+        if (abs($difference) < 0.01) {
+            return '✅ Matches your total of '.$this->money($stated, $currency);
+        }
+
+        return '⚠️ Your total is '.$this->money($stated, $currency)
+            .', but the items add up to '.$this->money($saved, $currency)
+            .' ('.$this->money(abs($difference), $currency).' '.($difference > 0 ? 'less' : 'more')
+            .'). Check the list for a missing or wrong price.';
+    }
+
+    private function deletionLabel(DeleteRequest $request): string
+    {
+        return match ($request->scope) {
+            DeleteScope::Month => $request->month?->format('F Y') ?? 'this month',
+            DeleteScope::All, DeleteScope::Item => 'all your records',
+        };
+    }
+
+    private function countLabel(int $count): string
+    {
+        return $count === 1 ? '1 expense' : "{$count} expenses";
+    }
+
+    /**
+     * The rest of this month's expenses under a heading per day, newest at
+     * the bottom. When there are more than the room left, the oldest are left
+     * out and a line says how many.
      *
      * @param  Collection<int, Expense>  $expenses
      * @return list<string>
      */
-    private function monthList(Collection $expenses): array
+    private function earlierList(Collection $expenses, int $room): array
     {
         $total = $expenses->count();
 
@@ -183,11 +303,13 @@ final readonly class ReplyFormatter
             return [];
         }
 
-        $lines = ['', '*This month so far* ('.$total.' '.($total === 1 ? 'expense' : 'expenses').')'];
-        $hidden = $total - self::MONTH_LIST_LIMIT;
+        $lines = ['', '*Earlier this month* ('.$this->countLabel($total).', '.$this->money($this->sum($expenses), (string) $expenses->first()?->currency).')'];
+        $hidden = $total - $room;
 
         if ($hidden > 0) {
-            $lines[] = '_…'.$hidden.' earlier '.($hidden === 1 ? 'expense' : 'expenses').' not shown. Send "summary" for the full month._';
+            $lines[] = $hidden === $total
+                ? '_Send "summary" to see them._'
+                : '_…'.$hidden.' older not shown. Send "summary" for the full month._';
         }
 
         $expenses->slice(max(0, $hidden))

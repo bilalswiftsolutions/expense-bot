@@ -104,8 +104,8 @@ return [
     */
 
     'limits' => [
-        'message_characters' => 2000,
-        'expenses_per_message' => 50,
+        'message_characters' => 6000,
+        'expenses_per_message' => 150,
         'max_amount' => 1_000_000,
         'max_days_in_past' => 366,
     ],

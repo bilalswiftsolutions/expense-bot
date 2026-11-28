@@ -63,7 +63,7 @@ it('saves every expense the AI finds and replies with running totals', function 
         ->processed_at->not->toBeNull();
 });
 
-it('lists every expense of the current month by day after saving', function (): void {
+it('lists the rest of the current month by day after saving, without repeating the new items', function (): void {
     Expense::factory()->for($this->user)->create(['description' => 'rent', 'amount' => 900, 'spent_on' => '2026-11-03']);
     Expense::factory()->for($this->user)->create(['description' => 'groceries', 'amount' => 120, 'spent_on' => '2026-11-17']);
     Expense::factory()->for($this->user)->create(['description' => 'old fuel', 'amount' => 80, 'spent_on' => '2026-10-31']);
@@ -75,18 +75,17 @@ it('lists every expense of the current month by day after saving', function (): 
     $text = app(HandleIncomingMessage::class)->handle(incoming($this->user))->text;
 
     expect($text)
-        ->toContain('*This month so far* (3 expenses)')
+        ->toContain('*Earlier this month* (2 expenses, 1,020.00 SAR)')
         ->toContain("_Tue 3 Nov_\n• rent — 900.00 SAR")
         ->toContain("_Tue 17 Nov_\n• groceries — 120.00 SAR")
-        ->toContain("_Wed 18 Nov_\n• coffee — 15.00 SAR")
         ->toContain('*This month:* 1,035.00 SAR')
         ->not->toContain('old fuel')
-        ->not->toContain('not shown');
-
-    expect(strpos($text, 'rent'))->toBeLessThan(strpos($text, 'groceries'));
+        ->not->toContain('not shown')
+        ->and(substr_count($text, 'coffee'))->toBe(1)
+        ->and(strpos($text, 'rent'))->toBeLessThan(strpos($text, 'groceries'));
 });
 
-it('shows only the newest expenses of a long month and says how many are hidden', function (): void {
+it('shows only the newest earlier expenses of a long month and says how many are hidden', function (): void {
     Expense::factory()->count(ReplyFormatter::MONTH_LIST_LIMIT + 4)->for($this->user)
         ->sequence(fn ($sequence): array => ['description' => 'item '.($sequence->index + 1), 'spent_on' => '2026-11-10'])
         ->create();
@@ -98,13 +97,57 @@ it('shows only the newest expenses of a long month and says how many are hidden'
     $text = app(HandleIncomingMessage::class)->handle(incoming($this->user))->text;
 
     expect($text)
-        ->toContain('(35 expenses)')
-        ->toContain('…5 earlier expenses not shown')
+        ->toContain('(34 expenses,')
+        ->toContain('…5 older not shown')
         ->not->toContain('• item 5 —')
         ->toContain('• item 6 —')
-        ->toContain('• item 34 —');
+        ->toContain('• item 34 —')
+        ->and(mb_strlen($text))->toBeLessThan(4096);
+});
 
-    expect(mb_strlen($text))->toBeLessThan(4096);
+it('saves every item of a long list and confirms it matches the total the user wrote', function (): void {
+    $items = array_map(
+        fn (int $i): array => ['description' => "item {$i}", 'amount' => 100 * $i, 'category' => 'groceries', 'date' => null],
+        range(1, 63),
+    );
+
+    ExpenseMessageInterpreter::fake([interpretation(['expenses' => $items, 'stated_total' => 201_600])]);
+
+    $text = app(HandleIncomingMessage::class)->handle(incoming($this->user))->text;
+
+    expect($this->user->expenses()->count())->toBe(63)
+        ->and($text)->toContain('Saved 63 expenses')
+        ->toContain('*Saved now:* 201,600.00 SAR')
+        ->toContain('✅ Matches your total of 201,600.00 SAR')
+        ->not->toContain('longer than I can read');
+});
+
+it('warns when the items do not add up to the total the user wrote', function (): void {
+    ExpenseMessageInterpreter::fake([interpretation([
+        'expenses' => [
+            ['description' => 'sabzi', 'amount' => 500, 'category' => 'groceries', 'date' => null],
+            ['description' => 'petrol', 'amount' => 1000, 'category' => 'transport', 'date' => null],
+        ],
+        'stated_total' => 2000,
+    ])]);
+
+    $text = app(HandleIncomingMessage::class)->handle(incoming($this->user))->text;
+
+    expect($text)->toContain('⚠️ Your total is 2,000.00 SAR, but the items add up to 1,500.00 SAR (500.00 SAR less)');
+});
+
+it('says so instead of silently dropping items beyond the per-message limit', function (): void {
+    $items = array_map(
+        fn (int $i): array => ['description' => "item {$i}", 'amount' => 10, 'category' => 'other', 'date' => null],
+        range(1, 151),
+    );
+
+    ExpenseMessageInterpreter::fake([interpretation(['expenses' => $items])]);
+
+    $text = app(HandleIncomingMessage::class)->handle(incoming($this->user))->text;
+
+    expect($this->user->expenses()->count())->toBe(150)
+        ->and($text)->toContain('the last items were not saved');
 });
 
 it('tells the model the date, timezone and currency of the user', function (): void {

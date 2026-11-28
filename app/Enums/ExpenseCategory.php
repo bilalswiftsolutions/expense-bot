@@ -42,17 +42,17 @@ enum ExpenseCategory: string
     public function examples(): string
     {
         return match ($this) {
-            self::Food => 'restaurants, cafes, coffee, lunch, dinner, snacks, food delivery',
-            self::Groceries => 'supermarket, milk, bread, vegetables, meat, household supplies',
+            self::Food => 'restaurants, cafes, coffee, lunch, dinner, snacks, burgers, food delivery, chai',
+            self::Groceries => 'supermarket, milk (doodh), bread, vegetables (sabzi), meat, chicken, atta, oil, eggs, baby milk and diapers, cleaning and household supplies',
             self::Transport => 'petrol, fuel, taxi, ride apps, bus, metro, parking, car wash, car repair',
-            self::Housing => 'rent, furniture, home repairs, maintenance',
+            self::Housing => 'rent (kiraya), furniture, home repairs, maintenance, house help (kaam wali), cleaning services',
             self::Bills => 'electricity, water, internet, mobile plan, subscriptions',
-            self::Health => 'pharmacy, medicine, doctor, hospital, gym',
-            self::Shopping => 'clothes, shoes, electronics, gifts',
+            self::Health => 'pharmacy, medicine (dawai), doctor and hospital fees, gym',
+            self::Shopping => 'clothes (suit, kapray), tailoring (silai), shoes, bags, cosmetics, crockery, electronics, gifts',
             self::Entertainment => 'cinema, games, streaming, outings',
             self::Education => 'school fees, courses, books, stationery',
             self::Travel => 'flights, hotels, visas, trips',
-            self::Other => 'anything that fits nowhere else',
+            self::Other => 'charity (sadqa), money given to people, loan repayments, anything that fits nowhere else',
         };
     }
 

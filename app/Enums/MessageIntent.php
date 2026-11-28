@@ -9,6 +9,7 @@ enum MessageIntent: string
     case LogExpenses = 'log_expenses';
     case ShowSummary = 'show_summary';
     case UndoLast = 'undo_last';
+    case DeleteExpenses = 'delete_expenses';
     case Help = 'help';
     case Unknown = 'unknown';
 

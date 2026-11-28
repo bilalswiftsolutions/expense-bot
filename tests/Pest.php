@@ -50,6 +50,11 @@ function interpretation(array $overrides = []): array
         'intent' => 'log_expenses',
         'expenses' => [],
         'period' => null,
+        'stated_total' => null,
+        'delete_scope' => null,
+        'delete_description' => null,
+        'delete_amount' => null,
+        'delete_month' => null,
         'clarification' => null,
         ...$overrides,
     ];
