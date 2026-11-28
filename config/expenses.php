@@ -91,6 +91,11 @@ return [
         'provider' => env('EXPENSES_INTERPRETER_PROVIDER', 'anthropic'),
         'model' => env('EXPENSES_INTERPRETER_MODEL', 'claude-haiku-5-5'),
         'timeout' => (int) env('EXPENSES_INTERPRETER_TIMEOUT', 30),
+
+        // A message with more non-empty lines than this is split into blocks of
+        // this many lines, and up to "parallel" blocks are read at the same time.
+        'chunk_lines' => (int) env('EXPENSES_INTERPRETER_CHUNK_LINES', 40),
+        'parallel' => (int) env('EXPENSES_INTERPRETER_PARALLEL', 6),
     ],
 
     /*
@@ -104,8 +109,8 @@ return [
     */
 
     'limits' => [
-        'message_characters' => 6000,
-        'expenses_per_message' => 150,
+        'message_characters' => 60_000,
+        'expenses_per_message' => 2_000,
         'max_amount' => 1_000_000,
         'max_days_in_past' => 366,
     ],

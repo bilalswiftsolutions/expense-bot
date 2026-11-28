@@ -27,6 +27,7 @@ services:
   queue:
     <<: *app
     command: sh -c "php artisan config:cache && php artisan queue:work redis --tries=3 --backoff=10 --max-time=3600"
+    mem_limit: 384m
 
   pgsql:
     image: postgres:17-alpine

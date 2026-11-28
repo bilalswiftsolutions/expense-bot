@@ -14,7 +14,9 @@ use App\Enums\MessageIntent;
 use App\Enums\SummaryPeriod;
 use App\Models\User;
 use Carbon\CarbonImmutable;
+use Closure;
 use Illuminate\Container\Attributes\Config;
+use Illuminate\Support\Facades\Concurrency;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -29,7 +31,7 @@ use Throwable;
 final readonly class MessageInterpreter
 {
     /**
-     * @param  array{provider: ?string, model: ?string, timeout: int}  $settings
+     * @param  array{provider: ?string, model: ?string, timeout: int, chunk_lines: int, parallel: int}  $settings
      * @param  array{message_characters: int, expenses_per_message: int, max_amount: int, max_days_in_past: int}  $limits
      */
     public function __construct(
@@ -37,6 +39,12 @@ final readonly class MessageInterpreter
         #[Config('expenses.limits')] private array $limits,
     ) {}
 
+    /**
+     * A short message is one AI call. A long list is split into blocks of
+     * lines that are read at the same time, and the answers are merged: one
+     * model call writing 1,000 items would take minutes, while blocks of 40
+     * lines take seconds each.
+     */
     public function interpret(User $user, string $text): InterpretedMessage
     {
         $today = $user->localToday();
@@ -44,15 +52,27 @@ final readonly class MessageInterpreter
         $text = trim($text);
         $tooLong = mb_strlen($text) > $this->limits['message_characters'];
 
-        $response = ExpenseMessageInterpreter::make()->prompt(
-            $this->buildPrompt($user, $today, $text),
-            provider: $this->settings['provider'] ?: null,
-            model: $this->settings['model'] ?: null,
-            timeout: $this->settings['timeout'],
-        );
+        $answers = $this->ask(array_map(
+            fn (string $part): string => $this->buildPrompt($user, $today, $part),
+            $this->split(Str::limit($text, $this->limits['message_characters'], '')),
+        ));
 
-        $intent = MessageIntent::tryFrom((string) ($response['intent'] ?? '')) ?? MessageIntent::Unknown;
-        $items = $intent === MessageIntent::LogExpenses && is_array($response['expenses'] ?? null) ? $response['expenses'] : [];
+        $logged = array_values(array_filter(
+            $answers,
+            fn (array $answer): bool => ($answer['data']['intent'] ?? null) === MessageIntent::LogExpenses->value,
+        ));
+
+        $response = $answers[0]['data'];
+        $intent = count($answers) > 1 && $logged !== []
+            ? MessageIntent::LogExpenses
+            : MessageIntent::tryFrom((string) ($response['intent'] ?? '')) ?? MessageIntent::Unknown;
+
+        $items = $intent === MessageIntent::LogExpenses
+            ? array_merge(...array_map(
+                fn (array $answer): array => is_array($answer['data']['expenses'] ?? null) ? array_values($answer['data']['expenses']) : [],
+                $logged,
+            ))
+            : [];
 
         return new InterpretedMessage(
             intent: $intent,
@@ -60,9 +80,9 @@ final readonly class MessageInterpreter
             period: $intent === MessageIntent::ShowSummary
                 ? SummaryPeriod::tryFrom((string) ($response['period'] ?? '')) ?? SummaryPeriod::ThisMonth
                 : null,
-            clarification: $this->cleanText($response['clarification'] ?? null, 300),
-            inputTokens: $response->usage->inputTokens,
-            outputTokens: $response->usage->outputTokens,
+            clarification: $this->mergedClarification($intent === MessageIntent::LogExpenses ? $logged : [$answers[0]]),
+            inputTokens: array_sum(array_column($answers, 'input')),
+            outputTokens: array_sum(array_column($answers, 'output')),
             delete: $intent === MessageIntent::DeleteExpenses
                 ? $this->validDeleteRequest(
                     $response['delete_scope'] ?? null,
@@ -72,10 +92,122 @@ final readonly class MessageInterpreter
                     $today,
                 )
                 : null,
-            statedTotal: $intent === MessageIntent::LogExpenses ? $this->validAmount($response['stated_total'] ?? null) : null,
+            statedTotal: $intent === MessageIntent::LogExpenses ? $this->statedTotal($logged) : null,
             truncated: $intent === MessageIntent::LogExpenses
                 && ($tooLong || count($items) > $this->limits['expenses_per_message']),
         );
+    }
+
+    /**
+     * One call to the model. Static and given only plain values, so it can
+     * also run in a separate process when blocks are read at the same time.
+     *
+     * @param  array{provider: ?string, model: ?string, timeout: int}  $settings
+     * @return array{data: array<string, mixed>, input: int, output: int}
+     */
+    public static function request(string $prompt, array $settings): array
+    {
+        $response = ExpenseMessageInterpreter::make()->prompt(
+            $prompt,
+            provider: $settings['provider'] ?: null,
+            model: $settings['model'] ?: null,
+            timeout: $settings['timeout'],
+        );
+
+        return [
+            'data' => $response->toArray(),
+            'input' => $response->usage->inputTokens,
+            'output' => $response->usage->outputTokens,
+        ];
+    }
+
+    /**
+     * Runs the prompts, several at a time, and returns the answers in the
+     * same order as the prompts.
+     *
+     * @param  list<string>  $prompts
+     * @return non-empty-list<array{data: array<string, mixed>, input: int, output: int}>
+     */
+    private function ask(array $prompts): array
+    {
+        $settings = $this->settings;
+
+        if (count($prompts) === 1) {
+            return [self::request($prompts[0], $settings)];
+        }
+
+        $answers = [];
+
+        foreach (array_chunk($prompts, max(1, $settings['parallel']), preserve_keys: true) as $batch) {
+            $answers += Concurrency::run(
+                array_map(fn (string $prompt): Closure => static fn (): array => self::request($prompt, $settings), $batch),
+                $settings['timeout'] + 15,
+            );
+        }
+
+        ksort($answers);
+
+        /** @var non-empty-list<array{data: array<string, mixed>, input: int, output: int}> */
+        return array_values($answers);
+    }
+
+    /**
+     * Splits a long message into blocks of whole lines, each with at most
+     * chunk_lines non-empty lines. A message up to that size stays in one piece.
+     *
+     * @return non-empty-list<string>
+     */
+    private function split(string $text): array
+    {
+        $size = max(1, $this->settings['chunk_lines']);
+        $blocks = [];
+        $current = [];
+        $filled = 0;
+
+        foreach (preg_split('/\R/u', $text) ?: [$text] as $line) {
+            $current[] = $line;
+
+            if (trim($line) !== '' && ++$filled === $size) {
+                $blocks[] = implode("\n", $current);
+                $current = [];
+                $filled = 0;
+            }
+        }
+
+        if ($filled > 0 || $blocks === []) {
+            $blocks[] = implode("\n", $current);
+        }
+
+        return $blocks;
+    }
+
+    /**
+     * The total the user wrote usually sits on the last line, so the last
+     * block that reports one wins.
+     *
+     * @param  list<array{data: array<string, mixed>, input: int, output: int}>  $answers
+     */
+    private function statedTotal(array $answers): ?string
+    {
+        $totals = array_values(array_filter(array_map(
+            fn (array $answer): ?string => $this->validAmount($answer['data']['stated_total'] ?? null),
+            $answers,
+        )));
+
+        return $totals === [] ? null : $totals[count($totals) - 1];
+    }
+
+    /**
+     * @param  list<array{data: array<string, mixed>, input: int, output: int}>  $answers
+     */
+    private function mergedClarification(array $answers): ?string
+    {
+        $notes = array_unique(array_filter(array_map(
+            fn (array $answer): ?string => $this->cleanText($answer['data']['clarification'] ?? null, 300),
+            $answers,
+        )));
+
+        return $this->cleanText(implode(' ', $notes), 300);
     }
 
     /**
@@ -85,15 +217,13 @@ final readonly class MessageInterpreter
      */
     private function buildPrompt(User $user, CarbonImmutable $today, string $text): string
     {
-        $message = Str::limit($text, $this->limits['message_characters'], '');
-
         return <<<PROMPT
         Today is {$today->format('l')} {$today->toDateString()} in the user's timezone ({$user->timezone}).
         The user's currency is {$user->currency}.
 
         Message:
         <message>
-        {$message}
+        {$text}
         </message>
         PROMPT;
     }

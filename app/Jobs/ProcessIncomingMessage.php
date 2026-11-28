@@ -33,12 +33,13 @@ class ProcessIncomingMessage implements ShouldQueue
     public int $maxExceptions = 3;
 
     /**
-     * Long enough for the AI to read a long list (EXPENSES_INTERPRETER_TIMEOUT,
-     * 90 seconds) plus the typing pause. Must stay below the queue
-     * connection's retry_after (REDIS_QUEUE_RETRY_AFTER, 150 seconds), or a
-     * second worker could pick the job up while this one is still running.
+     * Long enough for a list of about 2,000 items: blocks of 40 lines, six at
+     * a time, each allowed EXPENSES_INTERPRETER_TIMEOUT (90 seconds), plus the
+     * typing pause. Must stay below the queue connection's retry_after
+     * (REDIS_QUEUE_RETRY_AFTER, 480 seconds), or a second worker could pick
+     * the job up while this one is still running.
      */
-    public int $timeout = 120;
+    public int $timeout = 420;
 
     public function __construct(public int $incomingMessageId) {}
 

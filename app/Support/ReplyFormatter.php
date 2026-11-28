@@ -28,6 +28,13 @@ final readonly class ReplyFormatter
     public const int MONTH_LIST_LIMIT = 30;
 
     /**
+     * Above this many items saved at once, the reply shows totals per
+     * category instead of every line. 100 lines are about 7,000 characters;
+     * a thousand would pass WhatsApp's 65,536-character message limit.
+     */
+    public const int SAVED_LIST_LIMIT = 100;
+
+    /**
      * @param  Collection<int, Expense>  $expenses  what this message saved
      * @param  Collection<int, Expense>  $earlierThisMonth  the rest of this month, oldest first
      * @param  ?string  $statedTotal  the total the user wrote for the list
@@ -48,7 +55,9 @@ final readonly class ReplyFormatter
         $lines = [
             $count === 1 ? '✅ *Saved 1 expense*' : "✅ *Saved {$count} expenses*",
             '',
-            ...$expenses->map(fn (Expense $expense): string => $this->expenseLine($expense))->all(),
+            ...($count > self::SAVED_LIST_LIMIT
+                ? $this->categoryBreakdown($expenses, $currency)
+                : $expenses->map(fn (Expense $expense): string => $this->expenseLine($expense))->all()),
         ];
 
         if ($count > 1) {
@@ -277,6 +286,35 @@ final readonly class ReplyFormatter
             .', but the items add up to '.$this->money($saved, $currency)
             .' ('.$this->money(abs($difference), $currency).' '.($difference > 0 ? 'less' : 'more')
             .'). Check the list for a missing or wrong price.';
+    }
+
+    /**
+     * Totals per category of the given expenses, largest first.
+     *
+     * @param  Collection<int, Expense>  $expenses
+     * @return list<string>
+     */
+    private function categoryBreakdown(Collection $expenses, string $currency): array
+    {
+        $total = $this->sum($expenses);
+
+        return [
+            '_Too many to list one by one. By category:_',
+            ...$expenses
+                ->groupBy(fn (Expense $expense): string => $expense->category->value)
+                ->map(fn (Collection $group): array => ['expense' => $group->first(), 'count' => $group->count(), 'total' => $this->sum($group)])
+                ->sortByDesc('total')
+                ->map(function (array $row) use ($total, $currency): string {
+                    $category = $row['expense']->category;
+                    $share = $total > 0 ? (int) round($row['total'] / $total * 100) : 0;
+
+                    return "{$category->emoji()} {$category->label()}: {$this->money($row['total'], $currency)} ({$this->countLabel($row['count'])}, {$share}%)";
+                })
+                ->values()
+                ->all(),
+            '',
+            '_Send "summary" for the month, or "delete <item>" to remove one._',
+        ];
     }
 
     private function deletionLabel(DeleteRequest $request): string

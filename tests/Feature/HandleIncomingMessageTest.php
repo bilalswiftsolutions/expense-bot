@@ -139,14 +139,14 @@ it('warns when the items do not add up to the total the user wrote', function ()
 it('says so instead of silently dropping items beyond the per-message limit', function (): void {
     $items = array_map(
         fn (int $i): array => ['description' => "item {$i}", 'amount' => 10, 'category' => 'other', 'date' => null],
-        range(1, 151),
+        range(1, 2_001),
     );
 
     ExpenseMessageInterpreter::fake([interpretation(['expenses' => $items])]);
 
     $text = app(HandleIncomingMessage::class)->handle(incoming($this->user))->text;
 
-    expect($this->user->expenses()->count())->toBe(150)
+    expect($this->user->expenses()->count())->toBe(2_000)
         ->and($text)->toContain('the last items were not saved');
 });
 
