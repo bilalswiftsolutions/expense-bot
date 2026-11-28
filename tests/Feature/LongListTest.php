@@ -6,7 +6,9 @@ use App\Actions\HandleIncomingMessage;
 use App\Ai\Agents\ExpenseMessageInterpreter;
 use App\Models\IncomingMessage;
 use App\Models\User;
+use App\Services\Interpretation\MessageInterpreter;
 use Carbon\CarbonImmutable;
+use Laravel\SerializableClosure\SerializableClosure;
 
 beforeEach(function (): void {
     $this->travelTo(CarbonImmutable::parse('2026-11-18 12:00', 'Asia/Karachi'));
@@ -103,6 +105,21 @@ it('sends every line to the model exactly once, in blocks of whole lines', funct
     }
 
     expect($this->user->expenses()->pluck('description')->unique()->count())->toBe(85);
+});
+
+it('builds tasks that still work after being sent to another process', function (): void {
+    ExpenseMessageInterpreter::fake([interpretation(['expenses' => [['description' => 'chai', 'amount' => 50, 'category' => 'food', 'date' => null]]])]);
+
+    $task = MessageInterpreter::task('<message>chai 50</message>', ['provider' => null, 'model' => null, 'timeout' => 30]);
+    $rebuilt = unserialize(serialize(new SerializableClosure($task)))->getClosure();
+
+    $answer = $rebuilt();
+
+    expect($answer['data']['expenses'][0]['description'])->toBe('chai')
+        ->and($answer['input'])->toBeInt()
+        ->and($answer['output'])->toBeInt();
+
+    ExpenseMessageInterpreter::assertPrompted(fn ($prompt): bool => str_contains($prompt->prompt, 'chai 50'));
 });
 
 it('keeps a message of up to 40 lines, heading and total included, in one AI call', function (): void {

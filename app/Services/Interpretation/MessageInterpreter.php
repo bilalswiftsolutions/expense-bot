@@ -122,6 +122,20 @@ final readonly class MessageInterpreter
     }
 
     /**
+     * One model call wrapped for a separate process. The closure is sent to
+     * that process as source code, so it must be a plain static closure with
+     * explicit "use" values: a nested arrow function is not rebuilt correctly.
+     *
+     * @param  array{provider: ?string, model: ?string, timeout: int}  $settings
+     */
+    public static function task(string $prompt, array $settings): Closure
+    {
+        return static function () use ($prompt, $settings): array {
+            return MessageInterpreter::request($prompt, $settings);
+        };
+    }
+
+    /**
      * Runs the prompts, several at a time, and returns the answers in the
      * same order as the prompts.
      *
@@ -140,7 +154,7 @@ final readonly class MessageInterpreter
 
         foreach (array_chunk($prompts, max(1, $settings['parallel']), preserve_keys: true) as $batch) {
             $answers += Concurrency::run(
-                array_map(fn (string $prompt): Closure => static fn (): array => self::request($prompt, $settings), $batch),
+                array_map(fn (string $prompt): Closure => self::task($prompt, $settings), $batch),
                 $settings['timeout'] + 15,
             );
         }
