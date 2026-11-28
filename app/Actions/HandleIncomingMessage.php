@@ -95,6 +95,7 @@ final readonly class HandleIncomingMessage
 
         return new BotReply($this->format->expensesRecorded(
             expenses: $expenses,
+            monthExpenses: $this->report->expenses($user, SummaryPeriod::ThisMonth),
             todayTotal: $this->report->total($user, SummaryPeriod::Today),
             monthTotal: $this->report->total($user, SummaryPeriod::ThisMonth),
             currency: $user->currency,

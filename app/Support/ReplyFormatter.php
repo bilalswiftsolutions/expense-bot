@@ -18,10 +18,18 @@ use Illuminate\Support\Collection;
 final readonly class ReplyFormatter
 {
     /**
-     * @param  Collection<int, Expense>  $expenses
+     * The newest expenses listed in a confirmation. A WhatsApp text holds
+     * 4,096 characters; 30 lines with day headings stay well below that.
+     */
+    public const int MONTH_LIST_LIMIT = 30;
+
+    /**
+     * @param  Collection<int, Expense>  $expenses  what this message saved
+     * @param  Collection<int, Expense>  $monthExpenses  everything this month, oldest first
      */
     public function expensesRecorded(
         Collection $expenses,
+        Collection $monthExpenses,
         float $todayTotal,
         float $monthTotal,
         string $currency,
@@ -33,6 +41,7 @@ final readonly class ReplyFormatter
             $count === 1 ? '✅ *Saved 1 expense*' : "✅ *Saved {$count} expenses*",
             '',
             ...$expenses->map(fn (Expense $expense): string => $this->expenseLine($expense))->all(),
+            ...$this->monthList($monthExpenses),
             '',
             '*Today:* '.$this->money($todayTotal, $currency),
             '*This month:* '.$this->money($monthTotal, $currency),
@@ -157,6 +166,38 @@ final readonly class ReplyFormatter
     public function money(float $amount, string $currency): string
     {
         return number_format($amount, 2).' '.$currency;
+    }
+
+    /**
+     * This month's expenses under a heading per day. When there are more than
+     * the limit, the oldest are left out and a line says how many.
+     *
+     * @param  Collection<int, Expense>  $expenses
+     * @return list<string>
+     */
+    private function monthList(Collection $expenses): array
+    {
+        $total = $expenses->count();
+
+        if ($total === 0) {
+            return [];
+        }
+
+        $lines = ['', '*This month so far* ('.$total.' '.($total === 1 ? 'expense' : 'expenses').')'];
+        $hidden = $total - self::MONTH_LIST_LIMIT;
+
+        if ($hidden > 0) {
+            $lines[] = '_…'.$hidden.' earlier '.($hidden === 1 ? 'expense' : 'expenses').' not shown. Send "summary" for the full month._';
+        }
+
+        $expenses->slice(max(0, $hidden))
+            ->groupBy(fn (Expense $expense): string => $expense->spent_on->toDateString())
+            ->each(function (Collection $day) use (&$lines): void {
+                $lines[] = '_'.$day->first()?->spent_on->format('D j M').'_';
+                array_push($lines, ...$day->map(fn (Expense $expense): string => $this->expenseLine($expense))->all());
+            });
+
+        return $lines;
     }
 
     private function expenseLine(Expense $expense): string

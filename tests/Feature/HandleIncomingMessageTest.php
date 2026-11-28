@@ -10,6 +10,7 @@ use App\Enums\MessageIntent;
 use App\Models\Expense;
 use App\Models\IncomingMessage;
 use App\Models\User;
+use App\Support\ReplyFormatter;
 use Carbon\CarbonImmutable;
 use Laravel\Ai\Prompts\AgentPrompt;
 
@@ -60,6 +61,50 @@ it('saves every expense the AI finds and replies with running totals', function 
         ->status->toBe(IncomingMessageStatus::Processed)
         ->intent->toBe(MessageIntent::LogExpenses)
         ->processed_at->not->toBeNull();
+});
+
+it('lists every expense of the current month by day after saving', function (): void {
+    Expense::factory()->for($this->user)->create(['description' => 'rent', 'amount' => 900, 'spent_on' => '2026-11-03']);
+    Expense::factory()->for($this->user)->create(['description' => 'groceries', 'amount' => 120, 'spent_on' => '2026-11-17']);
+    Expense::factory()->for($this->user)->create(['description' => 'old fuel', 'amount' => 80, 'spent_on' => '2026-10-31']);
+
+    ExpenseMessageInterpreter::fake([interpretation([
+        'expenses' => [['description' => 'coffee', 'amount' => 15, 'category' => 'food', 'date' => null]],
+    ])]);
+
+    $text = app(HandleIncomingMessage::class)->handle(incoming($this->user))->text;
+
+    expect($text)
+        ->toContain('*This month so far* (3 expenses)')
+        ->toContain("_Tue 3 Nov_\n• rent — 900.00 SAR")
+        ->toContain("_Tue 17 Nov_\n• groceries — 120.00 SAR")
+        ->toContain("_Wed 18 Nov_\n• coffee — 15.00 SAR")
+        ->toContain('*This month:* 1,035.00 SAR')
+        ->not->toContain('old fuel')
+        ->not->toContain('not shown');
+
+    expect(strpos($text, 'rent'))->toBeLessThan(strpos($text, 'groceries'));
+});
+
+it('shows only the newest expenses of a long month and says how many are hidden', function (): void {
+    Expense::factory()->count(ReplyFormatter::MONTH_LIST_LIMIT + 4)->for($this->user)
+        ->sequence(fn ($sequence): array => ['description' => 'item '.($sequence->index + 1), 'spent_on' => '2026-11-10'])
+        ->create();
+
+    ExpenseMessageInterpreter::fake([interpretation([
+        'expenses' => [['description' => 'coffee', 'amount' => 15, 'category' => 'food', 'date' => null]],
+    ])]);
+
+    $text = app(HandleIncomingMessage::class)->handle(incoming($this->user))->text;
+
+    expect($text)
+        ->toContain('(35 expenses)')
+        ->toContain('…5 earlier expenses not shown')
+        ->not->toContain('• item 5 —')
+        ->toContain('• item 6 —')
+        ->toContain('• item 34 —');
+
+    expect(mb_strlen($text))->toBeLessThan(4096);
 });
 
 it('tells the model the date, timezone and currency of the user', function (): void {

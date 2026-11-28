@@ -11,6 +11,7 @@ use App\Enums\SummaryPeriod;
 use App\Models\Expense;
 use App\Models\User;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Collection;
 
 /**
  * Every number shown to a user is calculated here, by the database.
@@ -52,6 +53,24 @@ final readonly class ExpenseReport
         [$from, $to] = $period->range($user->localToday());
 
         return $this->totalBetween($user, $from, $to);
+    }
+
+    /**
+     * Every expense in the period, oldest first, so a reply reads like a
+     * running ledger that ends with the newest entry.
+     *
+     * @return Collection<int, Expense>
+     */
+    public function expenses(User $user, SummaryPeriod $period): Collection
+    {
+        [$from, $to] = $period->range($user->localToday());
+
+        return $user->expenses()
+            ->where('currency', $user->currency)
+            ->spentBetween($from, $to)
+            ->orderBy('spent_on')
+            ->orderBy('id')
+            ->get();
     }
 
     private function totalBetween(User $user, CarbonImmutable $from, CarbonImmutable $to): float
