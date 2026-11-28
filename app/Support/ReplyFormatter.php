@@ -243,6 +243,11 @@ final readonly class ReplyFormatter
         ]);
     }
 
+    public function deletionCancelled(): string
+    {
+        return '👍 OK, nothing was deleted.';
+    }
+
     public function deleted(DeleteRequest $request, DeletionResult $deleted, string $currency): string
     {
         return "🗑️ *Deleted {$this->countLabel($deleted->count)}* ({$this->money($deleted->total, $currency)}) from {$this->deletionLabel($request)}.";

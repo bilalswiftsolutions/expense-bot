@@ -57,6 +57,12 @@ final readonly class HandleIncomingMessage
             return DB::transaction(fn (): BotReply => $this->confirmDeletion($user, $message, $pending));
         }
 
+        if ($pending instanceof DeleteRequest && $this->pendingDeletions->isCancellation($message->body)) {
+            $this->markProcessed($message, MessageIntent::DeleteExpenses);
+
+            return new BotReply($this->format->deletionCancelled());
+        }
+
         $interpreted = $this->interpreter->interpret($user, (string) $message->body);
 
         $respond = function () use ($user, $message, $interpreted): BotReply {

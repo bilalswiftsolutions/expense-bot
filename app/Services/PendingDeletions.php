@@ -14,13 +14,20 @@ use Illuminate\Support\Str;
 /**
  * Remembers a bulk deletion the bot has asked the user to confirm.
  *
- * The request waits for ten minutes. The user's next message either confirms
- * it ("yes") or cancels it (anything else, which is then handled as usual).
+ * The request waits for ten minutes. The user's next message confirms it
+ * ("yes"), refuses it ("no ...", which ends there), or cancels it by being
+ * about something else, in which case that message is handled as usual.
  * Confirmation words are checked in code, so confirming never calls the AI.
  */
 final readonly class PendingDeletions
 {
     private const array CONFIRMATIONS = ['yes', 'y', 'yes delete', 'confirm', 'haan', 'han', 'ha', 'ji', 'jee', 'ji haan', 'نعم', 'ہاں', 'جی'];
+
+    /**
+     * A reply that starts with one of these words cancels the deletion and
+     * is not read any further, so "no wait" never turns into another action.
+     */
+    private const array CANCELLATIONS = ['no', 'n', 'nope', 'cancel', 'stop', 'nahi', 'nahin', 'nai', 'mat', 'ruko', 'la', 'لا', 'نہیں'];
 
     private const int MINUTES = 10;
 
@@ -54,9 +61,17 @@ final readonly class PendingDeletions
 
     public function isConfirmation(?string $text): bool
     {
-        $words = Str::of((string) $text)->lower()->replaceMatches('/[!.?،۔]+/u', '')->squish()->value();
+        return in_array($this->normalise($text), self::CONFIRMATIONS, true);
+    }
 
-        return in_array($words, self::CONFIRMATIONS, true);
+    public function isCancellation(?string $text): bool
+    {
+        return in_array(Str::before($this->normalise($text), ' '), self::CANCELLATIONS, true);
+    }
+
+    private function normalise(?string $text): string
+    {
+        return Str::of((string) $text)->lower()->replaceMatches('/[!.?,،۔]+/u', '')->squish()->value();
     }
 
     private function key(User $user): string

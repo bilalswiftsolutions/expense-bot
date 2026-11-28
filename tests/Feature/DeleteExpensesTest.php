@@ -104,6 +104,20 @@ it('cancels a waiting deletion when the next message is not a confirmation', fun
         ->and(app(PendingDeletions::class)->pull($this->user))->toBeNull();
 });
 
+it('ends a waiting deletion on a clear no without reading the message as anything else', function (string $reply): void {
+    Expense::factory()->count(2)->for($this->user)->create(['spent_on' => '2026-11-05']);
+
+    ExpenseMessageInterpreter::fake([deleteRequest(['delete_scope' => 'month', 'delete_month' => '2026-11'])]);
+
+    send($this->user, 'delete November');
+
+    expect(send($this->user, $reply))->toBe('👍 OK, nothing was deleted.')
+        ->and($this->user->expenses()->count())->toBe(2)
+        ->and(app(PendingDeletions::class)->pull($this->user))->toBeNull();
+
+    ExpenseMessageInterpreter::assertPromptedTimes(1);
+})->with(['no wait', 'No!', 'nahi', 'cancel it']);
+
 it('deletes everything after confirmation', function (): void {
     Expense::factory()->count(2)->for($this->user)->create(['amount' => 10, 'spent_on' => '2026-11-05']);
     Expense::factory()->for($this->user)->create(['amount' => 10, 'spent_on' => '2026-01-05']);

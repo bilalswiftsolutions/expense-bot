@@ -212,7 +212,7 @@ final readonly class MessageInterpreter
             return null;
         }
 
-        $text = Str::limit(Str::squish($value), $limit, '');
+        $text = Str::limit(Str::squish($value), $limit, '…', preserveWords: true);
 
         return $text === '' ? null : $text;
     }
