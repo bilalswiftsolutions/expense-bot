@@ -25,18 +25,34 @@ final readonly class DeleteExpenses
      * The most recent expense whose description contains the user's words,
      * plus how many other expenses match as well.
      *
+     * When the whole phrase matches nothing ("petrol wala"), each word of
+     * three or more letters is tried on its own, longest first.
+     *
      * @return array{0: ?Expense, 1: int}
      */
     public function findItem(User $user, DeleteRequest $request): array
     {
-        $matches = $user->expenses()
-            ->whereRaw('LOWER(description) LIKE ?', ['%'.mb_strtolower((string) $request->description).'%'])
-            ->when($request->amount !== null, fn (Builder $query) => $query->where('amount', $request->amount))
-            ->orderByDesc('spent_on')
-            ->orderByDesc('id')
-            ->get();
+        $phrase = mb_strtolower((string) $request->description);
 
-        return [$matches->first(), max(0, $matches->count() - 1)];
+        $words = collect(preg_split('/\s+/u', $phrase) ?: [])
+            ->filter(fn (string $word): bool => mb_strlen($word) >= 3 && $word !== $phrase)
+            ->sortByDesc(fn (string $word): int => mb_strlen($word))
+            ->values();
+
+        foreach ([$phrase, ...$words] as $search) {
+            $matches = $user->expenses()
+                ->whereRaw('LOWER(description) LIKE ?', ['%'.$search.'%'])
+                ->when($request->amount !== null, fn (Builder $query) => $query->where('amount', $request->amount))
+                ->orderByDesc('spent_on')
+                ->orderByDesc('id')
+                ->get();
+
+            if ($matches->isNotEmpty()) {
+                return [$matches->first(), $matches->count() - 1];
+            }
+        }
+
+        return [null, 0];
     }
 
     public function deleteItem(Expense $expense): void

@@ -60,7 +60,7 @@ class ExpenseMessageInterpreter implements Agent, HasProviderOptions, HasStructu
 
         Rules for log_expenses:
         - Return one entry per line or per priced item, in the order they appear. Never skip an item that has a price, however long the message is.
-        - description: the item in the user's own words and language, without the price. Do not translate, and do not replace a word you do not recognise with a guess: "Papyy 150" stays "Papyy", "Chany 400" stays "Chany", "Kam wli ko paisy" stays "Kam wli ko paisy". Keep names of people and shops. Only correct obvious spelling mistakes in English words ("cofee" becomes "coffee", "petrl" becomes "petrol"). Keep it short: at most about 8 words, so a long list of things bought in one line becomes its first few items followed by "etc".
+        - description: the item in the user's own words and language, without the price. Do not translate, and do not replace a word you do not recognise with a guess: "Papyy 150" stays "Papyy", "Chany 400" stays "Chany", "Kam wli ko paisy" stays "Kam wli ko paisy". Keep names of people and shops. Leave out words that only say when the money was spent ("aaj", "kal", "آج", "کل", "yesterday"); they belong in date. Only correct obvious spelling mistakes in English words ("cofee" becomes "coffee", "petrl" becomes "petrol"). Keep it short: at most about 8 words, so a long list of things bought in one line becomes its first few items followed by "etc".
         - amount: the price as a plain positive number. Read digits in any script (Urdu and Arabic digits such as ۱۲۰۰ or ١٢٠٠ are 1200), number words ("fifty" is 50, "پانچ سو" is 500), shorthand ("1.5k" is 1500) and Urdu thousands ("7 hzr", "7 hazar", "۷ ہزار" are 7000; "2 lakh" or "۲ لاکھ" is 200000). Commas are thousands separators ("135,750" is 135750). Ignore currency words and symbols ("Rs", "روپے", "PKR").
         - If an item has no price, or the price is unclear, leave that item out and mention it in clarification. Never guess or invent an amount.
         - If the message gives only a total for several items ("milk and bread 30"), return one entry with a combined description.
@@ -76,7 +76,7 @@ class ExpenseMessageInterpreter implements Agent, HasProviderOptions, HasStructu
 
         Rules for delete_expenses:
         - delete_scope: "item" for one specific expense, "month" for a whole month, "all" for every expense ever recorded.
-        - delete_description: for "item", the words the user used to name it ("petrol", "sabzi"). Otherwise null.
+        - delete_description: for "item", only the name of the item, without filler words such as "wala", "wali", "the", "ka", "ki", "والا" ("petrol wala hata do" gives "petrol"). Otherwise null.
         - delete_amount: for "item", the amount if the user gave one. Otherwise null.
         - delete_month: for "month", the month as YYYY-MM, worked out from the "Today is" line ("this month", "last month", "November" means the most recent November that is not in the future). Otherwise null.
 

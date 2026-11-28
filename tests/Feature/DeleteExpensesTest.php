@@ -59,6 +59,17 @@ it('uses the amount to pick between expenses with the same name', function (): v
         ->and($text)->not->toContain('similar name');
 });
 
+it('falls back to single words when the whole phrase matches nothing', function (): void {
+    $petrol = Expense::factory()->for($this->user)->create(['description' => 'Petrol', 'amount' => 1500]);
+    Expense::factory()->for($this->user)->create(['description' => 'sabzi']);
+
+    ExpenseMessageInterpreter::fake([deleteRequest(['delete_scope' => 'item', 'delete_description' => 'petrol wala'])]);
+
+    expect(send($this->user, 'petrol wala hata do'))->toContain('Petrol — 1,500.00 SAR')
+        ->and(Expense::find($petrol->id))->toBeNull()
+        ->and($this->user->expenses()->count())->toBe(1);
+});
+
 it('says so when no expense matches the words', function (): void {
     Expense::factory()->for($this->user)->create(['description' => 'rent']);
 
