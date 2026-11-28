@@ -52,18 +52,21 @@ final readonly class MessageInterpreter
         $text = trim($text);
         $tooLong = mb_strlen($text) > $this->limits['message_characters'];
 
+        $parts = $this->split(Str::limit($text, $this->limits['message_characters'], ''));
+        $isList = count($parts) > 1;
+
         $answers = $this->ask(array_map(
-            fn (string $part): string => $this->buildPrompt($user, $today, $part),
-            $this->split(Str::limit($text, $this->limits['message_characters'], '')),
+            fn (int $index): string => $this->buildPrompt($user, $today, $parts[$index], $isList ? [$index + 1, count($parts)] : null),
+            array_keys($parts),
         ));
 
-        $logged = array_values(array_filter(
+        $logged = $isList ? $answers : array_values(array_filter(
             $answers,
             fn (array $answer): bool => ($answer['data']['intent'] ?? null) === MessageIntent::LogExpenses->value,
         ));
 
         $response = $answers[0]['data'];
-        $intent = count($answers) > 1 && $logged !== []
+        $intent = $isList
             ? MessageIntent::LogExpenses
             : MessageIntent::tryFrom((string) ($response['intent'] ?? '')) ?? MessageIntent::Unknown;
 
@@ -203,8 +206,10 @@ final readonly class MessageInterpreter
      */
     private function statedTotal(array $answers): ?string
     {
+        $limit = $this->limits['max_amount'] * $this->limits['expenses_per_message'];
+
         $totals = array_values(array_filter(array_map(
-            fn (array $answer): ?string => $this->validAmount($answer['data']['stated_total'] ?? null),
+            fn (array $answer): ?string => $this->validAmount($answer['data']['stated_total'] ?? null, $limit),
             $answers,
         )));
 
@@ -229,12 +234,21 @@ final readonly class MessageInterpreter
      * not in the agent's instructions. The instructions then stay identical
      * for every call.
      */
-    private function buildPrompt(User $user, CarbonImmutable $today, string $text): string
+    /**
+     * @param  ?array{0: int, 1: int}  $part  which block of a long list this is, and how many there are
+     */
+    private function buildPrompt(User $user, CarbonImmutable $today, string $text, ?array $part = null): string
     {
+        $context = $part === null ? '' : <<<CONTEXT
+
+        This is part {$part[0]} of {$part[1]} of one long list of expenses the user sent. The intent is log_expenses. Return every priced line in this part. In clarification, mention only lines without a price, otherwise use null.
+
+        CONTEXT;
+
         return <<<PROMPT
         Today is {$today->format('l')} {$today->toDateString()} in the user's timezone ({$user->timezone}).
         The user's currency is {$user->currency}.
-
+        {$context}
         Message:
         <message>
         {$text}
@@ -307,7 +321,11 @@ final readonly class MessageInterpreter
         return $month === null || $month->greaterThan($current) ? $current : $month;
     }
 
-    private function validAmount(mixed $value): ?string
+    /**
+     * A positive amount up to the limit for one expense, or up to $max when
+     * given (the total of a whole list may be far above one item's limit).
+     */
+    private function validAmount(mixed $value, ?int $max = null): ?string
     {
         if (! is_int($value) && ! is_float($value) && ! (is_string($value) && is_numeric($value))) {
             return null;
@@ -315,7 +333,7 @@ final readonly class MessageInterpreter
 
         $amount = round((float) $value, 2);
 
-        if ($amount <= 0 || $amount > $this->limits['max_amount']) {
+        if ($amount <= 0 || $amount > ($max ?? $this->limits['max_amount'])) {
             return null;
         }
 

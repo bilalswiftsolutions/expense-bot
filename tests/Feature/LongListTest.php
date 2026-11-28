@@ -107,6 +107,42 @@ it('sends every line to the model exactly once, in blocks of whole lines', funct
     expect($this->user->expenses()->pluck('description')->unique()->count())->toBe(85);
 });
 
+it('checks a list total above the one-item limit', function (): void {
+    $lines = array_map(fn (int $i): string => "Kiraya {$i} 900000", range(1, 45));
+    $lines[] = 'Total 40,500,000';
+
+    ExpenseMessageInterpreter::fake(fakeLineReader());
+
+    $reply = app(HandleIncomingMessage::class)
+        ->handle(IncomingMessage::factory()->for($this->user)->create(['body' => implode("\n", $lines)]))
+        ->text;
+
+    expect($reply)->toContain('✅ Matches your total of 40,500,000.00 PKR');
+});
+
+it('tells each block it is part of one long list, and keeps its items whatever intent it reports', function (): void {
+    [$text] = longList(85);
+
+    ExpenseMessageInterpreter::fake(function (string $prompt): array {
+        $answer = fakeLineReader()($prompt);
+
+        return str_contains($prompt, 'part 2 of 3')
+            ? [...$answer, 'intent' => 'delete_expenses', 'clarification' => 'I have deleted all expenses for November.']
+            : $answer;
+    });
+
+    $reply = app(HandleIncomingMessage::class)
+        ->handle(IncomingMessage::factory()->for($this->user)->create(['body' => $text]))
+        ->text;
+
+    foreach ([1, 2, 3] as $part) {
+        ExpenseMessageInterpreter::assertPrompted(fn ($prompt): bool => str_contains($prompt->prompt, "This is part {$part} of 3 of one long list of expenses"));
+    }
+
+    expect($this->user->expenses()->count())->toBe(85)
+        ->and($reply)->toContain('Saved 85 expenses');
+});
+
 it('builds tasks that still work after being sent to another process', function (): void {
     ExpenseMessageInterpreter::fake([interpretation(['expenses' => [['description' => 'chai', 'amount' => 50, 'category' => 'food', 'date' => null]]])]);
 
